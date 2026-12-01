@@ -12,5 +12,5 @@ venv/
 PICARD2/.env
 PICARD2/backend/.env
 PICARD2/.env.dev
-PIACRD2/.env.prod
+PICARD2/.env.prod
 PICARD2/backend/media

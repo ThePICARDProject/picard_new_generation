@@ -19,7 +19,7 @@ from rest_framework.test import APIClient
 from datasets.models import CSVDataset
 from scripts.models import Script
 
-from .models import SparkExperiment
+from .models import SparkExperiment, SweepBatch
 from .tasks import run_db_script
 from .test_commands import without_resource_options
 
@@ -63,6 +63,60 @@ class RunExperimentTests(TestCase):
     def queue(self):
         # The worker only claims Queued rows, as the run endpoints leave them.
         SparkExperiment.objects.filter(pk=self.experiment.pk).update(status='Queued')
+
+    def test_comparison_fields_are_available_on_list_and_detail_for_owned_runs(self):
+        batch = SweepBatch.objects.create(
+            name='Comparison sweep',
+            user=self.user,
+            script=self.script,
+            dataset=self.dataset,
+            total_count=1,
+            parameters={},
+        )
+        self.experiment.status = 'Success'
+        self.experiment.args = "'custom value'"
+        self.experiment.batch = batch
+        self.experiment.sweep_index = 0
+        self.experiment.param_values = {'trees': 0}
+        self.experiment.save()
+        standalone = SparkExperiment.objects.create(
+            user=self.user,
+            script=self.script,
+            dataset=self.dataset,
+            status='Success',
+            args='10',
+        )
+
+        listing = self.client.get(reverse('list_experiments'))
+        self.assertEqual(listing.status_code, 200)
+        runs = {run['id']: run for run in listing.json()}
+        sweep_run = runs[str(self.experiment.id)]
+        self.assertEqual(sweep_run['script_id'], str(self.script.id))
+        self.assertEqual(sweep_run['dataset_id'], str(self.dataset.id))
+        self.assertEqual(sweep_run['args'], "'custom value'")
+        self.assertEqual(sweep_run['param_values'], {'trees': 0})
+        self.assertEqual(sweep_run['batch_id'], str(batch.id))
+        self.assertEqual(sweep_run['batch_name'], 'Comparison sweep')
+        self.assertEqual(sweep_run['sweep_index'], 0)
+        self.assertTrue(sweep_run['has_result'])
+        self.assertEqual(sweep_run['result_url'], f'/experiments/{self.experiment.id}/result/')
+        self.assertIsNone(runs[str(standalone.id)]['batch_id'])
+        self.assertEqual(runs[str(standalone.id)]['batch_name'], '')
+        self.assertIsNone(runs[str(standalone.id)]['param_values'])
+
+        detail = self.client.get(reverse('get_experiment', args=[self.experiment.id]))
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json()['args'], "'custom value'")
+        self.assertEqual(detail.json()['param_values'], {'trees': 0})
+        self.assertEqual(detail.json()['batch_name'], 'Comparison sweep')
+
+        other_client = APIClient()
+        other_client.force_authenticate(User.objects.create_user(username='another-user'))
+        self.assertEqual(other_client.get(reverse('get_experiment', args=[self.experiment.id])).status_code, 404)
+        self.assertEqual(
+            other_client.get(reverse('download_experiment_result', args=[self.experiment.id])).status_code,
+            404,
+        )
 
     @patch('experiments.views.run_db_script.delay')
     def test_rerun_is_queued_without_discarding_artifacts(self, delay):

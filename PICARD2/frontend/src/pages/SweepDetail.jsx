@@ -6,7 +6,7 @@ import { buildApiUrl } from '../lib/api'
 import { useSweeps } from '../features/sweeps/SweepContext'
 import { SweepBackLink, SweepProgress } from '../features/sweeps/SweepShared'
 import SweepDialog from '../features/sweeps/SweepDialog'
-import { describeError, isActive } from '../features/sweeps/sweepApi'
+import { describeError, eligibleSweepComparisonIds, isActive } from '../features/sweeps/sweepApi'
 import { RUN_STATUSES, sweepCounts, sweepStatus } from '../features/sweeps/sweepModel'
 import { usePolling } from '../features/sweeps/usePolling'
 import '../features/sweeps/sweeps.css'
@@ -82,6 +82,7 @@ function SweepResults({ sweep }) {
 function SweepMonitor({ sweep }) {
   const { repository, refreshExperiments } = useSweeps()
   const navigate = useNavigate()
+  const comparableRunIds = eligibleSweepComparisonIds(sweep)
   const [confirming, setConfirming] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -104,6 +105,15 @@ function SweepMonitor({ sweep }) {
       <div className="detail-actions">
         <button type="button" className="action-button danger" disabled={busy || !counts.Queued} onClick={() => setConfirming('cancel')}>{!counts.Queued ? 'No queued runs to cancel' : `Cancel ${counts.Queued} queued runs`}</button>
         <button type="button" className="action-button secondary" disabled={busy || active} title={active ? 'Cancel the sweep and wait for running runs to finish first.' : undefined} onClick={() => setConfirming('delete')}>Delete sweep</button>
+        {comparableRunIds.length >= 2 ? (
+          <button
+            type="button"
+            className="action-button secondary"
+            onClick={() => navigate('/experiments', { state: { comparison: { batchId: sweep.id, experimentIds: comparableRunIds } } })}
+          >
+            Compare results ({comparableRunIds.length})
+          </button>
+        ) : null}
       </div>
       <p className="helper-text">Cancelling stops runs that are still queued; a run that has started finishes normally. A sweep can be deleted once nothing is queued or running.</p>
     </section>

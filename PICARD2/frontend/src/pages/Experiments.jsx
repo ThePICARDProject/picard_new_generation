@@ -1,11 +1,13 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import LcarsLayout from '../components/layout/LcarsLayout'
 import StatusBadge from '../components/common/StatusBadge'
+import ExperimentComparison from '../components/experiments/ExperimentComparison'
 import { useSound } from '../components/audio/SoundProvider'
 import { useWorkspace } from '../components/workspace/WorkspaceProvider'
 
 export default function Experiments() {
+  const location = useLocation()
   const { play } = useSound()
   const {
     deleteExperiment,
@@ -14,6 +16,7 @@ export default function Experiments() {
     loadExperimentDetail,
     refreshExperiments,
     runExperiment,
+    scripts,
   } = useWorkspace()
   const [selectedExperimentId, setSelectedExperimentId] = useState(null)
   const [experimentDetail, setExperimentDetail] = useState(null)
@@ -21,7 +24,17 @@ export default function Experiments() {
   const [detailError, setDetailError] = useState('')
   const [busyAction, setBusyAction] = useState('')
   const [searchValue, setSearchValue] = useState('')
+  const [activeTab, setActiveTab] = useState(location.state?.comparison ? 'results' : 'experiments')
+  const [comparisonSelectedIds, setComparisonSelectedIds] = useState(
+    () => location.state?.comparison?.experimentIds ?? [],
+  )
   const logOutputRef = useRef(null)
+
+  useEffect(() => {
+    if (!location.state?.comparison) return
+    setActiveTab('results')
+    setComparisonSelectedIds(location.state.comparison.experimentIds ?? [])
+  }, [location.key, location.state])
 
   const isQueueing = busyAction === `run-${experimentDetail?.id}`
   const isExperimentActive = ['Queued', 'Running'].includes(
@@ -163,7 +176,38 @@ export default function Experiments() {
         </section>
       ) : null}
 
-      <section className="panel-grid list-detail-layout">
+      <div className="runs-tabs" role="tablist" aria-label="Runs Console views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'experiments'}
+          className={activeTab === 'experiments' ? 'active' : ''}
+          onClick={() => setActiveTab('experiments')}
+        >
+          Experiments
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'results'}
+          className={activeTab === 'results' ? 'active' : ''}
+          onClick={() => setActiveTab('results')}
+        >
+          Results
+        </button>
+      </div>
+
+      {activeTab === 'results' ? (
+        <div role="tabpanel">
+          <ExperimentComparison
+            experiments={experiments}
+            scripts={scripts}
+            selectedIds={comparisonSelectedIds}
+            onSelectionChange={setComparisonSelectedIds}
+          />
+        </div>
+      ) : (
+      <section className="panel-grid list-detail-layout" role="tabpanel">
         <article className="panel-card list-panel">
           <div className="panel-heading-row">
             <div>
@@ -261,6 +305,7 @@ export default function Experiments() {
           )}
         </article>
       </section>
+      )}
     </LcarsLayout>
   )
 }

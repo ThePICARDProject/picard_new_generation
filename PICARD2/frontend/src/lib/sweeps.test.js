@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { buildSweepPlan, candidateValues, initialConfiguration, sweepCounts, sweepStatus } from '../features/sweeps/sweepModel.js'
-import { createApiSweepRepository, describeError, fromApiSweep, toDefinition } from '../features/sweeps/sweepApi.js'
+import { createApiSweepRepository, describeError, eligibleSweepComparisonIds, fromApiSweep, toDefinition } from '../features/sweeps/sweepApi.js'
 
 const manifest = JSON.parse(readFileSync(new URL('../../../backend/scripts/manifests/codrift.json', import.meta.url), 'utf8'))
 const definitions = manifest.parameters
@@ -106,6 +106,19 @@ test('server counts and status take precedence over the run table', () => {
   const sweep = { status: 'Running', counts: { Success: 1, Running: 1, Queued: 2 }, experiments: [] }
   assert.equal(sweepStatus(sweep), 'Running')
   assert.deepEqual([sweepCounts(sweep).total, sweepCounts(sweep).settled], [4, 1])
+})
+
+test('comparison shortcut includes only successful sweep runs with result files', () => {
+  assert.deepEqual(eligibleSweepComparisonIds({
+    experiments: [
+      { id: 'success-a', status: 'Success', has_result: true },
+      { id: 'success-no-file', status: 'Success', has_result: false },
+      { id: 'failed', status: 'Failed', has_result: true },
+      { id: 'queued', status: 'Queued', has_result: true },
+      { id: 'success-b', status: 'Success', has_result: true },
+    ],
+  }), ['success-a', 'success-b'])
+  assert.deepEqual(eligibleSweepComparisonIds({ experiments: [] }), [])
 })
 
 test('form state becomes the API definition: fixed values, lists, choices and ranges', () => {

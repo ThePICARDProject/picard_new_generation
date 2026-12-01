@@ -403,6 +403,245 @@ body {
   white-space: pre-wrap;
 }
 
+.runs-tabs {
+  display: flex;
+  gap: 0.6rem;
+  margin: 1rem 0;
+}
+
+.runs-tabs button {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  cursor: pointer;
+  padding: 0.65rem 1.1rem;
+}
+
+.runs-tabs button.active {
+  border-color: var(--orange);
+  background: rgba(255, 136, 0, 0.18);
+  box-shadow: inset 0 -3px 0 var(--orange);
+  font-weight: 700;
+}
+
+.results-layout {
+  grid-template-columns: minmax(17rem, 22rem) minmax(0, 1fr);
+  min-width: 0;
+}
+
+.results-catalog,
+.results-viewer {
+  min-width: 0;
+}
+
+.results-catalog-heading {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.results-catalog-heading .field {
+  width: 100%;
+}
+
+.results-selection-summary {
+  align-items: center;
+  border-bottom: 1px solid rgba(255, 170, 0, 0.28);
+  color: var(--app-muted);
+  display: flex;
+  font-size: 0.82rem;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+  padding: 0 0 0.65rem;
+}
+
+.text-button {
+  background: transparent;
+  border: 0;
+  color: var(--orange);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  padding: 0.25rem;
+}
+
+.text-button:hover,
+.text-button:focus-visible {
+  color: var(--butterscotch);
+  text-decoration: underline;
+}
+
+.results-run-list {
+  gap: 0.5rem;
+  max-height: min(58vh, 42rem);
+  overflow: auto;
+  padding-right: 0.3rem;
+}
+
+.results-run-row {
+  align-items: center;
+  cursor: pointer;
+  gap: 0.65rem;
+  padding: 0.75rem;
+}
+
+.results-run-row input {
+  accent-color: var(--orange);
+  flex: 0 0 auto;
+}
+
+.results-run-row.selected {
+  background: rgba(255, 136, 0, 0.09);
+  border-color: rgba(255, 136, 0, 0.55);
+  box-shadow: inset 3px 0 0 var(--orange);
+}
+
+.results-run-identity {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.results-run-identity strong,
+.results-run-identity span,
+.results-run-identity small {
+  overflow-wrap: anywhere;
+}
+
+.results-run-identity strong {
+  color: var(--space-white);
+}
+
+.results-run-identity span {
+  color: var(--app-muted);
+  font-size: 0.82rem;
+}
+
+.results-run-identity small {
+  color: var(--butterscotch);
+  font-size: 0.72rem;
+}
+
+.results-run-row .status-badge.success {
+  background: rgba(92, 190, 112, 0.2);
+  color: #baf3c4;
+  flex: 0 0 auto;
+}
+
+.results-viewer {
+  align-content: start;
+}
+
+.results-viewer .detail-header {
+  margin-bottom: 0.65rem;
+}
+
+.results-count-badge {
+  align-self: flex-start;
+  background: rgba(255, 136, 0, 0.16);
+  border: 1px solid rgba(255, 136, 0, 0.32);
+  border-radius: 999px;
+  color: var(--butterscotch);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.4rem 0.7rem;
+  white-space: nowrap;
+}
+
+.results-notice,
+.results-footnote {
+  border-left: 3px solid var(--ice);
+  color: var(--app-muted);
+  margin: 0.2rem 0 0.85rem;
+  padding-left: 0.7rem;
+}
+
+.comparison-table-scroll {
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior-x: contain;
+}
+
+.comparison-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 100%;
+  width: max-content;
+}
+
+.comparison-table th,
+.comparison-table td {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  min-width: 8.5rem;
+  max-width: 19rem;
+  overflow-wrap: anywhere;
+  padding: 0.62rem 0.75rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.comparison-table thead th,
+.comparison-table tbody th[scope="row"] {
+  background: rgba(12, 12, 16, 0.98);
+}
+
+.comparison-table thead th:first-child,
+.comparison-table tbody th[scope="row"] {
+  left: 0;
+  position: sticky;
+  z-index: 1;
+}
+
+.comparison-table tbody th[scope="row"] {
+  color: var(--space-white);
+  font-size: 0.86rem;
+  min-width: 10rem;
+}
+
+.comparison-table thead th {
+  top: 0;
+  white-space: normal;
+  width: 10rem;
+  z-index: 2;
+}
+
+.comparison-table .comparison-section th,
+.comparison-table .comparison-section-orange th,
+.comparison-table .comparison-section-lavender th {
+  min-width: 0;
+  padding: 0.55rem 0.75rem;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.comparison-table .comparison-section-orange th {
+  background: rgba(255, 136, 0, 0.16);
+  border-left: 4px solid var(--orange);
+  color: var(--butterscotch);
+  letter-spacing: 0.1em;
+}
+
+.comparison-table .comparison-section-lavender th {
+  background: rgba(201, 153, 255, 0.1);
+  border-left: 4px solid var(--african-violet);
+  color: #e3cfff;
+  letter-spacing: 0.1em;
+}
+
+.comparison-table td.comparison-different {
+  background: rgba(255, 170, 0, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 170, 0, 0.24);
+}
+
+.comparison-retries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
 .profile-hero {
   align-items: center;
   display: grid;
@@ -512,6 +751,14 @@ body {
 
   .metric-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .results-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .results-run-list {
+    max-height: 24rem;
   }
 }
 

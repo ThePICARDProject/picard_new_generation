@@ -36,6 +36,12 @@ export function fromApiSweep(sweep) {
   }
 }
 
+export function eligibleSweepComparisonIds(sweep) {
+  return (sweep.experiments ?? [])
+    .filter((run) => run.status === 'Success' && run.has_result)
+    .map((run) => run.id)
+}
+
 export function requestBody({ name, algorithm, dataset, definitions, configuration, parameterSweep }) {
   return {
     name: name.trim(),

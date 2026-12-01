@@ -50,14 +50,18 @@ def _serialize_experiment_summary(experiment):
     has_result = _has_experiment_result(experiment) # use helper method for checking if the experiment result exists
     return {
         "id": experiment.id,
+        "script_id": experiment.script_id,
+        "dataset_id": experiment.dataset_id,
         "script_name": experiment.script.name,
         "dataset_name": experiment.dataset.name if experiment.dataset else '',
-        "args": getattr(experiment, 'args', ''),  # <-- NEW: Include args
+        "args": experiment.args,
+        "param_values": experiment.param_values,
         "status": experiment.status,
         "created_at": experiment.created_at,
         "has_result": has_result,
         "result_url": f"/experiments/{experiment.id}/result/" if has_result else '', # update to use new has_result bool
         "batch_id": experiment.batch_id,
+        "batch_name": experiment.batch.name if experiment.batch_id else '',
         "sweep_index": experiment.sweep_index,
     }
 
@@ -91,7 +95,7 @@ def _find_active_duplicate(*, user_id, script_id, dataset_id, args):
 @permission_classes([IsAuthenticated])
 def list_experiments(request):
     # Fetch experiments belonging to the user, newest first
-    experiments = SparkExperiment.objects.select_related('script', 'dataset').filter(user=request.user).order_by('-created_at')
+    experiments = SparkExperiment.objects.select_related('script', 'dataset', 'batch').filter(user=request.user).order_by('-created_at')
 
     # Format the data for the frontend
     experiment_data = [_serialize_experiment_summary(exp) for exp in experiments]
@@ -103,17 +107,27 @@ def list_experiments(request):
 @permission_classes([IsAuthenticated])
 def get_experiment_detail(request, experiment_id):
     try:
-        exp = SparkExperiment.objects.get(id=experiment_id, user=request.user)
+        exp = SparkExperiment.objects.select_related('script', 'dataset', 'batch').get(
+            id=experiment_id,
+            user=request.user,
+        )
         has_result = _has_experiment_result(exp) # update to use helper method
         return JsonResponse({
             "id": exp.id,
+            "script_id": exp.script_id,
+            "dataset_id": exp.dataset_id,
             "script_name": exp.script.name,
             "dataset_name": exp.dataset.name if exp.dataset else '',
+            "args": exp.args,
+            "param_values": exp.param_values,
             "status": exp.status,
             "output": _read_experiment_output(exp),
             "created_at": exp.created_at,
             "has_result": has_result,
             "result_url": f"/experiments/{exp.id}/result/" if has_result else '',
+            "batch_id": exp.batch_id,
+            "batch_name": exp.batch.name if exp.batch_id else '',
+            "sweep_index": exp.sweep_index,
         })
     except SparkExperiment.DoesNotExist:
         return JsonResponse({"error": "Not found"}, status=404)
