@@ -24,7 +24,7 @@ config:
 ---
 flowchart TD
     U["User (Browser)"] --> FE["React Frontend (1 run)"]
-    Dev["Researcher + Manifest"] --> GS["Grid Search CLI (N combos)"]
+    Dev["Developer"] --> GS["Grid Search CLI (N combos)"]
 
     FE --> API["Django API & Celery"]
     GS -->|"API Mode (Bypasses UI)"| API
