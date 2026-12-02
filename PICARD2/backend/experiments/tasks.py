@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import time
 
 from celery import shared_task
 from django.core.files.base import ContentFile
@@ -13,6 +14,7 @@ from .models import SparkExperiment
 
 SHARED_DIR = os.environ.get('SPARK_SHARED_DIR', '/opt/spark/apps')
 logger = logging.getLogger(__name__)
+CANCEL_CHECK_INTERVAL = 1.0  # seconds
 
 
 def _save_fields(experiment, fields):
@@ -26,6 +28,10 @@ def _save_fields(experiment, fields):
         if field:
             field.delete(save=False)
     return False
+
+
+def _is_cancelled(experiment_id):
+    return SparkExperiment.objects.filter(id=experiment_id, status='Cancelled').exists()
 
 
 @shared_task
@@ -71,12 +77,29 @@ def run_db_script(experiment_id):
         process = subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
+        cancelled = False
+        next_cancel_check = 0.0
         with open(output_path, 'a') as output:
             for line in iter(process.stdout.readline, ''):
                 output.write(line)
                 output.flush()
+                # Spark logs heavily; poll the database at most once a second.
+                if time.monotonic() >= next_cancel_check:
+                    next_cancel_check = time.monotonic() + CANCEL_CHECK_INTERVAL
+                    if _is_cancelled(experiment_id):
+                        cancelled = True
+                        process.terminate()
+                        try:
+                            process.wait(timeout=10)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                        output.write('\n[System: Experiment cancelled by user.]')
+                        break
         process.wait()
-        experiment.status = 'Success' if process.returncode == 0 else 'Failed'
+        if cancelled:
+            experiment.status = 'Cancelled'
+        else:
+            experiment.status = 'Success' if process.returncode == 0 else 'Failed'
     except Exception as error:
         with open(output_path, 'a') as output:
             output.write(f'\nInternal Error: {error}')
@@ -98,7 +121,7 @@ def run_db_script(experiment_id):
                 message = f'No result parts found in {result_directory.name}.'
                 # A classifier promises a report. A zero exit code alone does
                 # not count as success when that report was never produced.
-                if experiment.script.algorithm_config:
+                if experiment.script.algorithm_config and experiment.status != 'Cancelled':
                     experiment.status = 'Failed'
             with open(output_path, 'a') as output:
                 output.write(f'\n[System: {message}]')
