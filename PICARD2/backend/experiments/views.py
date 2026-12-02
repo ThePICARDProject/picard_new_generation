@@ -353,6 +353,28 @@ def run_experiment(request, experiment_id):  # <-- New Method
             status=400,
         )
 
+
+# POST: Cancel a pending, queued or running experiment
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def cancel_experiment(request, experiment_id):
+    experiments = SparkExperiment.objects.filter(id=experiment_id, user=request.user)
+    if not experiments.exists():
+        return JsonResponse({"error": "Experiment not found or access denied"}, status=404)
+
+    # Update only while still active, so a run that finishes at the same
+    # moment keeps its real outcome instead of being marked Cancelled.
+    # A queued run is then never claimed by the worker; a running one is
+    # stopped by the worker when it next checks the status.
+    if not experiments.filter(status__in=('Pending', 'Queued', 'Running')).update(status='Cancelled'):
+        return JsonResponse({"error": "Experiment is not currently running"}, status=400)
+
+    return JsonResponse({
+        "experiment_id": experiment_id,
+        "status": "Cancelled",
+        "message": "Experiment cancelled successfully",
+    })
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def download_experiment_result(request, experiment_id):

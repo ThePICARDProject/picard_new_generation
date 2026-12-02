@@ -413,6 +413,45 @@ class PipelineSafetyTests(TestCase):
         response = self.client.delete(reverse('delete_experiment', args=[finished.id]))
         self.assertEqual(response.status_code, 200)
 
+    def test_cancel_marks_active_experiments_cancelled(self):
+        for status in ('Pending', 'Queued', 'Running'):
+            with self.subTest(status=status):
+                experiment = self.make(status)
+                response = self.client.post(reverse('cancel_experiment', args=[experiment.id]))
+                self.assertEqual(response.status_code, 200)
+                experiment.refresh_from_db()
+                self.assertEqual(experiment.status, 'Cancelled')
+
+    def test_cancel_rejects_finished_and_foreign_experiments(self):
+        for status in ('Success', 'Failed', 'Cancelled'):
+            with self.subTest(status=status):
+                experiment = self.make(status)
+                response = self.client.post(reverse('cancel_experiment', args=[experiment.id]))
+                self.assertEqual(response.status_code, 400)
+                experiment.refresh_from_db()
+                self.assertEqual(experiment.status, status)
+        other = User.objects.create_user(username='someone-else')
+        foreign = SparkExperiment.objects.create(user=other, script=self.script, status='Running')
+        response = self.client.post(reverse('cancel_experiment', args=[foreign.id]))
+        self.assertEqual(response.status_code, 404)
+        foreign.refresh_from_db()
+        self.assertEqual(foreign.status, 'Running')
+
+    def test_worker_stops_a_run_cancelled_mid_execution(self):
+        experiment = self.make('Queued')
+        process = Mock(returncode=-15)
+
+        def cancel_then_log():
+            SparkExperiment.objects.filter(pk=experiment.pk).update(status='Cancelled')
+            return 'spark log line\n'
+
+        process.stdout.readline.side_effect = cancel_then_log
+        self.run_worker(experiment, lambda command, **kwargs: process)
+        process.terminate.assert_called_once()
+        experiment.refresh_from_db()
+        self.assertEqual(experiment.status, 'Cancelled')
+        self.assertIn('cancelled by user', experiment.output.read().decode())
+
     def test_rerun_is_published_after_commit(self):
         experiment = self.make('Failed')
         seen = []
