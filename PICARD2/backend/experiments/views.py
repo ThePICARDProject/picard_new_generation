@@ -3,6 +3,8 @@ import os
 import shlex
 from kombu.exceptions import OperationalError
 
+from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.http import FileResponse, JsonResponse
@@ -15,6 +17,7 @@ from datasets.models import CSVDataset
 from scripts.algorithms import validate_algorithm_arguments
 from scripts.models import Script
 from .models import SparkExperiment, PUBLIC
+from .parameter_values import ParameterValuesError, iter_experiments, plan_experiments
 from .tasks import run_db_script
 
 
@@ -60,9 +63,6 @@ def _serialize_experiment_summary(experiment):
         "created_at": experiment.created_at,
         "has_result": has_result,
         "result_url": f"/experiments/{experiment.id}/result/" if has_result else '', # update to use new has_result bool
-        "batch_id": experiment.batch_id,
-        "batch_name": experiment.batch.name if experiment.batch_id else '',
-        "sweep_index": experiment.sweep_index,
     }
 
 def _find_active_duplicate(*, user_id, script_id, dataset_id, args):
@@ -95,7 +95,7 @@ def _find_active_duplicate(*, user_id, script_id, dataset_id, args):
 @permission_classes([IsAuthenticated])
 def list_experiments(request):
     # Fetch experiments belonging to the user, newest first
-    experiments = SparkExperiment.objects.select_related('script', 'dataset', 'batch').filter(user=request.user).order_by('-created_at')
+    experiments = SparkExperiment.objects.select_related('script', 'dataset').filter(user=request.user).order_by('-created_at')
 
     # Format the data for the frontend
     experiment_data = [_serialize_experiment_summary(exp) for exp in experiments]
@@ -107,7 +107,7 @@ def list_experiments(request):
 @permission_classes([IsAuthenticated])
 def get_experiment_detail(request, experiment_id):
     try:
-        exp = SparkExperiment.objects.select_related('script', 'dataset', 'batch').get(
+        exp = SparkExperiment.objects.select_related('script', 'dataset').get(
             id=experiment_id,
             user=request.user,
         )
@@ -125,59 +125,75 @@ def get_experiment_detail(request, experiment_id):
             "created_at": exp.created_at,
             "has_result": has_result,
             "result_url": f"/experiments/{exp.id}/result/" if has_result else '',
-            "batch_id": exp.batch_id,
-            "batch_name": exp.batch.name if exp.batch_id else '',
-            "sweep_index": exp.sweep_index,
         })
     except SparkExperiment.DoesNotExist:
         return JsonResponse({"error": "Not found"}, status=404)
 
-# 3. POST: Construct a new experiment without immediately running it
+# 3. POST: Construct new experiments without immediately running them.
+# Send either `args` (one experiment) or `parameters`, which maps the
+# algorithm's parameter names to a value, a list of values, or a
+# {start, stop, step} range. With `parameters`, one experiment is created for
+# every combination of the chosen values.
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def create_experiment(request):
     script_id = request.data.get('script_id')
     dataset_id = request.data.get('dataset_id')
     args = request.data.get('args', '')
+    parameters = request.data.get('parameters')
 
     if not script_id or not dataset_id:
         return JsonResponse({"error": "Both script_id and dataset_id are required"}, status=400)
 
+    # Check permissions: the script and dataset must be mine OR public.
+    # ValidationError: the id is not a UUID.
     try:
-        # Check permissions: script must be mine OR public
         script = Script.objects.get(
             Q(id=script_id) & (Q(user=request.user) | Q(access_level=PUBLIC))
         )
+    except (Script.DoesNotExist, ValidationError, ValueError, TypeError):
+        return JsonResponse({"error": "Script not found or access denied"}, status=404)
+    try:
+        dataset = CSVDataset.objects.get(
+            Q(id=dataset_id) & (Q(user=request.user) | Q(access_level=PUBLIC))
+        )
+    except (CSVDataset.DoesNotExist, ValidationError, ValueError, TypeError):
+        return JsonResponse({"error": "Dataset not found or access denied"}, status=404)
 
+    if parameters is None:
         args, argument_error = validate_algorithm_arguments(script, args)
         if argument_error:
             return JsonResponse({"error": argument_error}, status=400)
+        combinations = [(None, args)]
+    else:
+        try:
+            plan = plan_experiments(script.algorithm_config, parameters, settings.MAX_EXPERIMENTS_PER_REQUEST)
+            combinations = list(iter_experiments(script.algorithm_config, plan))
+        except ParameterValuesError as error:
+            return JsonResponse({"error": str(error), "errors": error.errors}, status=400)
 
-        dataset = None
-        if dataset_id:
-            dataset = CSVDataset.objects.get(
-                Q(id=dataset_id) & (Q(user=request.user) | Q(access_level=PUBLIC))
+    with transaction.atomic():
+        experiments = [
+            SparkExperiment.objects.create(
+                user=request.user,
+                script=script,
+                dataset=dataset,
+                args=combination_args,
+                param_values=param_values,
+                status='Pending',
             )
+            for param_values, combination_args in combinations
+        ]
 
-        # Construct the experiment
-        experiment = SparkExperiment.objects.create(
-            user=request.user,
-            script=script,
-            dataset=dataset,
-            args=args,
-            status='Pending'
-        )
-
-        return JsonResponse({
-            "message": "Experiment created successfully",
-            "experiment_id": experiment.id,
-            "status": experiment.status
-        }, status=201)
-
-    except Script.DoesNotExist:
-        return JsonResponse({"error": "Script not found or access denied"}, status=404)
-    except CSVDataset.DoesNotExist:
-        return JsonResponse({"error": "Dataset not found or access denied"}, status=404)
+    return JsonResponse({
+        "message": (
+            "Experiment created successfully" if len(experiments) == 1
+            else f"{len(experiments)} experiments created successfully"
+        ),
+        "experiment_id": experiments[0].id,
+        "experiment_ids": [experiment.id for experiment in experiments],
+        "status": 'Pending',
+    }, status=201)
 
 # 4. POST: Trigger the Spark run for an existing ID
 @api_view(['POST'])

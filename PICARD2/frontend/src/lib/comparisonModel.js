@@ -1,19 +1,16 @@
 import { parseShellArguments } from './resultMetrics.js'
 
-export function successfulComparisonExperiments(experiments, batchId = null) {
-  return experiments.filter((experiment) => (
-    experiment.status === 'Success'
-    && (!batchId || experiment.batch_id === batchId)
-  ))
+export function successfulComparisonExperiments(experiments) {
+  return experiments.filter((experiment) => experiment.status === 'Success')
 }
 
 export function getConfiguredValues(experiment, scripts) {
   const script = scripts.find((item) => item.id === experiment.script_id)
-  if (experiment.batch_id) {
-    const values = experiment.param_values && typeof experiment.param_values === 'object'
-      ? experiment.param_values
-      : {}
-    if (!Object.keys(values).length) return { 'Sweep parameters': 'No structured values recorded' }
+  // Experiments created from chosen parameter values record them by name.
+  const values = experiment.param_values && typeof experiment.param_values === 'object'
+    ? experiment.param_values
+    : {}
+  if (Object.keys(values).length) {
     const ordered = {}
     for (const parameter of script?.algorithm_config?.parameters ?? []) {
       if (Object.prototype.hasOwnProperty.call(values, parameter.name)) ordered[parameter.name] = values[parameter.name]

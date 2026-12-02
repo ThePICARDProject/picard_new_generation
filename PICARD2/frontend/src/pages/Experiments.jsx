@@ -1,5 +1,4 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
 import LcarsLayout from '../components/layout/LcarsLayout'
 import StatusBadge from '../components/common/StatusBadge'
 import ExperimentComparison from '../components/experiments/ExperimentComparison'
@@ -7,7 +6,6 @@ import { useSound } from '../components/audio/SoundProvider'
 import { useWorkspace } from '../components/workspace/WorkspaceProvider'
 
 export default function Experiments() {
-  const location = useLocation()
   const { play } = useSound()
   const {
     deleteExperiment,
@@ -25,17 +23,9 @@ export default function Experiments() {
   const [detailError, setDetailError] = useState('')
   const [busyAction, setBusyAction] = useState('')
   const [searchValue, setSearchValue] = useState('')
-  const [activeTab, setActiveTab] = useState(location.state?.comparison ? 'results' : 'experiments')
-  const [comparisonSelectedIds, setComparisonSelectedIds] = useState(
-    () => location.state?.comparison?.experimentIds ?? [],
-  )
+  const [activeTab, setActiveTab] = useState('experiments')
+  const [comparisonSelectedIds, setComparisonSelectedIds] = useState([])
   const logOutputRef = useRef(null)
-
-  useEffect(() => {
-    if (!location.state?.comparison) return
-    setActiveTab('results')
-    setComparisonSelectedIds(location.state.comparison.experimentIds ?? [])
-  }, [location.key, location.state])
 
   const isQueueing = busyAction === `run-${experimentDetail?.id}`
   const isExperimentActive = ['Queued', 'Running'].includes(
@@ -46,7 +36,7 @@ export default function Experiments() {
 
   const filteredExperiments = useMemo(() => {
     return experiments.filter((experiment) => {
-      const haystack = `${experiment.script_name} ${experiment.dataset_name} ${experiment.status}`.toLowerCase()
+      const haystack = `${experiment.script_name} ${experiment.dataset_name} ${experiment.args} ${experiment.status}`.toLowerCase()
       return haystack.includes(deferredSearchValue.trim().toLowerCase())
     })
   }, [deferredSearchValue, experiments])
@@ -189,7 +179,7 @@ export default function Experiments() {
     <LcarsLayout>
       <section className="panel-card panel-card-accent">
         <p className="lcars-eyebrow">Runs Console</p>
-        <div className="panel-heading-row"><h1>Experiments</h1><Link className="action-button" to="/sweeps/new">+ New sweep</Link></div>
+        <h1>Experiment monitoring and result inspection</h1>
         <p className="lead-copy">
           Queue pending experiments, re-run completed jobs, and watch live output while Spark writes back logs.
         </p>
@@ -259,6 +249,7 @@ export default function Experiments() {
                       <div>
                         <strong>{experiment.script_name}</strong>
                         <p>{experiment.dataset_name || 'No dataset attached'}</p>
+                        {experiment.args ? <p className="resource-meta">Arguments: {experiment.args}</p> : null}
                       </div>
                       <StatusBadge status={experiment.status} />
                     </button>
@@ -326,6 +317,7 @@ export default function Experiments() {
               <div className="metadata-row">
                 <span>Experiment #{experimentDetail.id}</span>
                 <span>{new Date(experimentDetail.created_at).toLocaleString()}</span>
+                {experimentDetail.args ? <span>Arguments: {experimentDetail.args}</span> : null}
               </div>
 
               {detailError ? <div className="message-banner message-banner-error">{detailError}</div> : null}

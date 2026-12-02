@@ -4,9 +4,6 @@ import Submit from './pages/Submit'
 import Experiments from './pages/Experiments'
 import Profile from './pages/Profile'
 import About from './pages/About'
-import Sweeps from './pages/Sweeps'
-import SweepCreate from './pages/SweepCreate'
-import SweepDetail from './pages/SweepDetail'
 import { useAuth } from './components/auth/AuthProvider'
 
 function RequireAuth({ children }) {
@@ -28,12 +25,6 @@ function App() {
     <Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/about" element={<About />} />
-      <Route path="/sweeps" element={<RequireAuth><Sweeps /></RequireAuth>} />
-      <Route path="/sweeps/new" element={<RequireAuth><SweepCreate /></RequireAuth>} />
-      <Route path="/sweeps/:id" element={<RequireAuth><SweepDetail /></RequireAuth>} />
-      {/* Earlier links used /experiment/...; keep them working. */}
-      <Route path="/experiment/new" element={<Navigate to="/sweeps/new" replace />} />
-      <Route path="/experiment/:id" element={<RequireAuth><SweepDetail /></RequireAuth>} />
       <Route
         path="/submit"
         element={

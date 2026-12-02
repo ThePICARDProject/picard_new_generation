@@ -1,17 +1,25 @@
-import { argumentError, defaultArguments } from '../../lib/argumentDefinitions.js'
+import { argumentError, defaultArguments } from './argumentDefinitions.js'
 
-// Matches the backend default (SWEEP_MAX_EXPERIMENTS). The server's limit is
-// authoritative; this only gives early feedback in the form.
+// Choosing several values for an algorithm's parameters creates one ordinary
+// experiment per combination. This module holds the form state for that
+// option in the "Configure arguments" dialog.
+
+// Matches the backend default (MAX_EXPERIMENTS_PER_REQUEST). The server's
+// limit is authoritative; this only gives early feedback in the form.
 export const MAX_EXPERIMENTS = 100
-export const RUN_STATUSES = ['Pending', 'Queued', 'Running', 'Success', 'Failed', 'Cancelled']
 
-export function initialConfiguration(definitions) {
+// One entry per parameter. `value` is the single value used when the
+// parameter is not varied; the other fields hold the candidate values.
+export function initialConfiguration(definitions, args = []) {
   const defaults = defaultArguments(definitions)
-  return Object.fromEntries(definitions.map((parameter, index) => [parameter.name, {
-    vary: false, value: defaults[index] ?? '', mode: 'values',
-    candidates: defaults[index] ?? '', selected: defaults[index] ? [defaults[index]] : [],
-    start: defaults[index] ?? '', end: '', step: '1',
-  }]))
+  return Object.fromEntries(definitions.map((parameter, index) => {
+    const value = args[index] ?? defaults[index] ?? ''
+    return [parameter.name, {
+      vary: false, value, mode: 'values',
+      candidates: value, selected: value ? [value] : [],
+      start: value, end: '', step: '1',
+    }]
+  }))
 }
 
 function validateValue(parameter, value) {
@@ -62,11 +70,12 @@ export function candidateValues(parameter, configuration) {
   return [...new Set(values.map((value) => validateValue(parameter, String(value))))]
 }
 
-export function buildSweepPlan(definitions, configuration, { varyParameters = true } = {}) {
+// Expand the configuration into its combinations, with per-parameter errors.
+export function buildVariationPlan(definitions, configuration) {
   const errors = {}, axes = []
   for (const parameter of definitions) {
     try {
-      const settings = varyParameters ? configuration[parameter.name] : { ...configuration[parameter.name], vary: false }
+      const settings = configuration[parameter.name]
       axes.push({ name: parameter.name, varied: Boolean(settings?.vary), values: candidateValues(parameter, settings) })
     } catch (error) {
       errors[parameter.name] = error.message
@@ -75,30 +84,22 @@ export function buildSweepPlan(definitions, configuration, { varyParameters = tr
   const varied = axes.filter((axis) => axis.varied)
   const count = axes.reduce((total, axis) => total * axis.values.length, 1)
   const error = Object.keys(errors).length ? 'Check the highlighted parameters.'
-    : varyParameters && !varied.length ? 'Select at least one parameter to vary.'
-      : count > MAX_EXPERIMENTS ? `This configuration creates ${count.toLocaleString()} runs. Reduce it to ${MAX_EXPERIMENTS} or fewer.` : ''
+    : !varied.length ? 'Choose “Vary” for at least one parameter.'
+      : count > MAX_EXPERIMENTS ? `This creates ${count.toLocaleString()} experiments. Reduce it to ${MAX_EXPERIMENTS} or fewer.` : ''
   const combinations = error ? [] : axes.reduce((rows, axis) => rows.flatMap((row) => axis.values.map((value) => ({ ...row, [axis.name]: value }))), [{}])
   return { errors, error, axes, varied, count: Object.keys(errors).length ? 0 : count, combinations }
 }
 
-export function sweepCounts(sweep) {
-  // Prefer the server's counts; fall back to counting a loaded run table.
-  const counts = Object.fromEntries(RUN_STATUSES.map((status) => [status, sweep.counts?.[status] ?? 0]))
-  if (!sweep.counts) for (const experiment of sweep.experiments ?? []) counts[experiment.status]++
-  const total = RUN_STATUSES.reduce((sum, status) => sum + counts[status], 0)
-  const completed = counts.Success + counts.Failed
-  const settled = completed + counts.Cancelled
-  return { ...counts, total, completed, settled, progress: total ? Math.round(settled / total * 100) : 0 }
-}
-
-// Same precedence as the backend's batch_status(). The server's value wins
-// when present; this keeps the UI consistent for locally derived counts.
-export function sweepStatus(sweep) {
-  if (sweep.status) return sweep.status
-  const counts = sweepCounts(sweep)
-  if (counts.Running) return 'Running'
-  if (counts.Queued || counts.Pending) return 'Queued'
-  if (sweep.cancel_requested && counts.Cancelled) return 'Cancelled'
-  if (counts.total && counts.Success === counts.total) return 'Success'
-  return 'Completed with failures'
+// The API's `parameters` object: a fixed value, an explicit list, or an
+// inclusive {start, stop, step} range for each parameter.
+export function toParameterDefinition(definitions, configuration) {
+  return Object.fromEntries(definitions.map((parameter) => {
+    const settings = configuration[parameter.name] || {}
+    if (!settings.vary) return [parameter.name, settings.value]
+    if (settings.mode === 'range' && ['integer', 'number'].includes(parameter.type)) {
+      return [parameter.name, { start: settings.start, stop: settings.end, step: settings.step }]
+    }
+    if (parameter.type === 'choice') return [parameter.name, settings.selected]
+    return [parameter.name, settings.candidates.split(/[,\n]/).map((value) => value.trim()).filter(Boolean)]
+  }))
 }

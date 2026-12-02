@@ -5,7 +5,6 @@ const STATUS_VARIANTS = {
   Success: 'status-badge success',
   Failed: 'status-badge failed',
   Cancelled: 'status-badge cancelled',
-  'Completed with failures': 'status-badge failed',
 }
 
 export default function StatusBadge({ status }) {

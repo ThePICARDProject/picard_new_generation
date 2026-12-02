@@ -46,10 +46,7 @@ function valuesDiffer(values) {
 
 function experimentLabel(experiment) {
   const shortId = String(experiment.id).slice(0, 8)
-  const sweep = experiment.batch_name && Number.isInteger(experiment.sweep_index)
-    ? `${experiment.batch_name} · Run ${experiment.sweep_index + 1}`
-    : 'Standalone run'
-  return `${experiment.script_name} ${experiment.dataset_name || 'No dataset'} ${sweep} ${shortId}`.toLowerCase()
+  return `${experiment.script_name} ${experiment.dataset_name || 'No dataset'} ${experiment.args || ''} ${shortId}`.toLowerCase()
 }
 
 function identity(experiment) {
@@ -57,9 +54,6 @@ function identity(experiment) {
     name: experiment.script_name,
     dataset: experiment.dataset_name || 'No dataset',
     id: String(experiment.id),
-    sweep: experiment.batch_name && Number.isInteger(experiment.sweep_index)
-      ? `${experiment.batch_name} · Run ${experiment.sweep_index + 1}`
-      : 'Standalone',
     created: new Date(experiment.created_at).toLocaleString(),
   }
 }
@@ -249,9 +243,7 @@ export default function ExperimentComparison({
                         <strong>{experiment.script_name}</strong>
                         <span>{experiment.dataset_name || 'No dataset'}</span>
                         <small>
-                          {experiment.batch_name && Number.isInteger(experiment.sweep_index)
-                            ? `${experiment.batch_name} · Run ${experiment.sweep_index + 1} · ${String(experiment.id).slice(0, 8)}`
-                            : `Standalone · ${String(experiment.id).slice(0, 8)}`}
+                          {experiment.args ? `${experiment.args} · ` : ''}{String(experiment.id).slice(0, 8)}
                         </small>
                       </span>
                       <StatusBadge status={experiment.status} />
@@ -313,7 +305,6 @@ export default function ExperimentComparison({
                     ['Algorithm', 'name'],
                     ['Dataset', 'dataset'],
                     ['Experiment ID', 'id'],
-                    ['Sweep / run', 'sweep'],
                     ['Created', 'created'],
                   ].map(([label, key]) => renderRow(
                     label,

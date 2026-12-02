@@ -1,6 +1,7 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import ArgumentConfiguration from '../components/experiments/ArgumentConfiguration'
 import { argumentError, defaultArguments, getArgumentDefinitions } from '../lib/argumentDefinitions'
+import { buildVariationPlan, toParameterDefinition } from '../lib/parameterVariations'
 import LcarsLayout from '../components/layout/LcarsLayout'
 import { useAuth } from '../components/auth/AuthProvider'
 import { useSound } from '../components/audio/SoundProvider'
@@ -20,10 +21,17 @@ export default function Submit() {
   } = useWorkspace()
   const [datasetForm, setDatasetForm] = useState({ accessLevel: 'private', file: null, name: '' })
   const [scriptForm, setScriptForm] = useState({ accessLevel: 'private', file: null, manifest: null, mainClass: '', name: '' })
-  const [experimentForm, setExperimentForm] = useState({ datasetId: '', scriptId: '', args: '' })
+  // variation: null for one experiment, or the per-parameter configuration
+  // from "Try several values" (one experiment per combination).
+  const [experimentForm, setExperimentForm] = useState({ datasetId: '', scriptId: '', args: '', variation: null })
   const [configurationOpen, setConfigurationOpen] = useState(false)
   const selectedScript = scripts.find((script) => script.id === experimentForm.scriptId)
   const argumentDefinitions = getArgumentDefinitions(selectedScript)
+  const variationPlan = useMemo(
+    () => argumentDefinitions && experimentForm.variation ? buildVariationPlan(argumentDefinitions, experimentForm.variation) : null,
+    [argumentDefinitions, experimentForm.variation],
+  )
+  const experimentCount = variationPlan?.count || 1
 
   const [datasetSearch, setDatasetSearch] = useState('')
   const [scriptSearch, setScriptSearch] = useState('')
@@ -107,6 +115,7 @@ export default function Submit() {
           ...current,
           scriptId: result.script_id,
           args: defaultArguments(definitions),
+          variation: null,
         }))
       }
       setScriptForm({ accessLevel: 'private', file: null, manifest: null, mainClass: '', name: '' })
@@ -133,7 +142,7 @@ export default function Submit() {
     }
 
     if (argumentDefinitions) {
-      const message = argumentError(argumentDefinitions, experimentForm.args)
+      const message = variationPlan ? variationPlan.error : argumentError(argumentDefinitions, experimentForm.args)
       if (message) {
         setFeedback({ tone: 'error', text: message })
         return
@@ -148,11 +157,22 @@ export default function Submit() {
       const result = await createExperiment({
         datasetId: experimentForm.datasetId,
         scriptId: experimentForm.scriptId,
-        args: experimentForm.args,
+        ...(variationPlan
+          ? { parameters: toParameterDefinition(argumentDefinitions, experimentForm.variation) }
+          : { args: experimentForm.args }),
       })
-      setFeedback({ tone: 'success', text: `Experiment ${result.experiment_id} created and ready to queue.` })
+      const created = result.experiment_ids?.length || 1
+      setFeedback({
+        tone: 'success',
+        text: created === 1
+          ? `Experiment ${result.experiment_id} created and ready to queue.`
+          : `${created} experiments created and ready to queue.`,
+      })
     } catch (error) {
-      setFeedback({ tone: 'error', text: error instanceof Error ? error.message : 'Experiment creation failed.' })
+      // Include per-parameter details, such as a value outside its range.
+      const details = Object.entries(error?.payload?.errors || {}).map(([name, message]) => `${name}: ${message}`)
+      const message = error instanceof Error ? error.message : 'Experiment creation failed.'
+      setFeedback({ tone: 'error', text: [message, ...details].join(' ') })
     } finally {
       setBusyAction('')
     }
@@ -318,7 +338,7 @@ export default function Submit() {
                   const scriptId = event.target.value
                   const definitions = getArgumentDefinitions(scripts.find((script) => script.id === scriptId))
                   setExperimentForm((current) => ({
-                    ...current, scriptId, args: definitions ? defaultArguments(definitions) : '',
+                    ...current, scriptId, args: definitions ? defaultArguments(definitions) : '', variation: null,
                   }))
                 }}
               >
@@ -363,13 +383,21 @@ export default function Submit() {
                 </button>
               </div>
               <dl className="argument-values">
-                {argumentDefinitions.map((parameter, index) => (
-                  <div key={parameter.name}>
-                    <dt>{parameter.label || parameter.name}</dt>
-                    <dd>{experimentForm.args[index] || 'Not set'}</dd>
-                  </div>
-                ))}
+                {argumentDefinitions.map((parameter, index) => {
+                  const axis = variationPlan?.axes.find((item) => item.name === parameter.name && item.varied)
+                  return (
+                    <div key={parameter.name}>
+                      <dt>{parameter.label || parameter.name}</dt>
+                      <dd>{axis ? axis.values.join(', ') : experimentForm.args[index] || 'Not set'}</dd>
+                    </div>
+                  )
+                })}
               </dl>
+              {variationPlan ? (
+                <p className="variation-count">
+                  {variationPlan.error || <>{variationPlan.varied.map((axis) => `${axis.values.length} (${axis.name})`).join(' × ')} = <strong>{experimentCount} experiments</strong>, one for each combination.</>}
+                </p>
+              ) : null}
             </div>
           ) : null}
           {selectedScript?.algorithm_config?.input_description ? (
@@ -378,7 +406,7 @@ export default function Submit() {
           <p className="helper-text">New experiments are created in a pending state. Queue or re-run them from the runs console.</p>
           <div className="form-actions">
             <button type="submit" className="action-button" disabled={busyAction === 'experiment'}>
-              {busyAction === 'experiment' ? 'Creating...' : 'Create Experiment'}
+              {busyAction === 'experiment' ? 'Creating...' : experimentCount > 1 ? `Create ${experimentCount} Experiments` : 'Create Experiment'}
             </button>
           </div>
         </form>
@@ -389,9 +417,10 @@ export default function Submit() {
           algorithmName={selectedScript.name}
           definitions={argumentDefinitions}
           args={experimentForm.args}
+          variation={experimentForm.variation}
           onCancel={() => setConfigurationOpen(false)}
-          onApply={(args) => {
-            setExperimentForm((current) => ({ ...current, args }))
+          onApply={(args, variation) => {
+            setExperimentForm((current) => ({ ...current, args, variation }))
             setConfigurationOpen(false)
           }}
         />

@@ -1,0 +1,34 @@
+/* "Try several values" option in the Configure arguments dialog. Extends the
+   existing LCARS panels, controls, and color tokens. */
+.argument-dialog.is-varying { width: min(64rem, calc(100vw - 2rem)); }
+.variation-option { margin: 1rem 0; padding: 1rem; border: 1px solid #c999ff60; border-radius: 1rem; background: #c999ff09; }
+.variation-option .variation-toggle { font-size: 1rem; }
+.variation-option p { margin: .5rem 0 0; }
+.variation-parameter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 1rem; }
+.variation-parameter { border: 1px solid #ffffff24; border-radius: 1rem; padding: 1rem; min-width: 0; }
+.variation-parameter.is-varied { background: #c999ff09; border-color: #c999ff88; }
+.variation-parameter.has-error { border-color: #ff7777; }
+.variation-parameter h3 { font-size: 1rem; margin: 0 0 .2rem; }
+.variation-parameter code { font-family: Consolas, monospace; font-size: .7rem; color: #d7c8ed; }
+.variation-parameter-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; flex-wrap: wrap; }
+.variation-type { border: 1px solid #ffffff30; border-radius: 1rem; padding: .1rem .4rem; font-size: .65rem; color: var(--app-muted); }
+.variation-toggle { display: flex; gap: .4rem; align-items: center; cursor: pointer; font-size: .75rem; color: var(--space-white); padding: .3rem 0; }
+.variation-toggle input, .variation-choice-group input { width: 1rem; height: 1rem; accent-color: var(--orange); cursor: pointer; }
+.variation-parameter .helper-text { font-size: .75rem; line-height: 1.6; margin: .6rem 0; }
+.variation-parameter .field span { font-size: .7rem; }
+.variation-mode-select { margin-bottom: .8rem; }
+.variation-range-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; }
+.variation-range-fields input { width: 100%; min-width: 0; }
+.variation-range-fields p { grid-column: 1 / -1; }
+.variation-parameter textarea { resize: vertical; width: 100%; font-family: Consolas, monospace; font-size: .8rem; }
+.variation-choice-group { border: 0; padding: .4rem 0; margin: 0; display: flex; flex-wrap: wrap; gap: .75rem; }
+.variation-choice-group legend { font-size: .75rem; color: var(--app-muted); }
+.variation-choice-group label { display: flex; align-items: center; gap: .5rem; border: 1px solid #c999ff50; background: #c999ff10; border-radius: .7rem; padding: .65rem .9rem; font-size: .85rem; cursor: pointer; }
+.variation-parameter p.variation-field-error { color: #ffb0b0; font-size: .8rem; margin-bottom: 0; }
+.variation-count { font-size: .95rem; line-height: 1.7; overflow-wrap: anywhere; }
+.variation-count strong { color: var(--orange); }
+.variation-toggle input:focus-visible, .variation-choice-group input:focus-visible,
+.variation-parameter input:focus-visible, .variation-parameter textarea:focus-visible,
+.variation-parameter select:focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; }
+@media (max-width: 1180px) { .variation-parameter-grid { grid-template-columns: 1fr; } }
+@media (max-width: 780px) { .variation-range-fields { grid-template-columns: 1fr; } }
