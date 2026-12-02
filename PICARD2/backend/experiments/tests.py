@@ -545,6 +545,83 @@ class PipelineSafetyTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(seen, ['Queued'])
 
+    def make_pending(self, args):
+        return SparkExperiment.objects.create(
+            user=self.user, script=self.script, dataset=self.dataset, status='Pending', args=args,
+        )
+
+    def test_queue_all_pending_queues_oldest_first_after_commit(self):
+        first, second = self.make_pending('1'), self.make_pending('2')
+        finished = self.make('Failed')
+        other_user = User.objects.create_user(username='other-queue-user')
+        foreign = SparkExperiment.objects.create(
+            user=other_user, script=self.script, dataset=self.dataset, status='Pending',
+        )
+        seen = []
+        with patch('experiments.views.run_db_script.delay',
+                   side_effect=lambda pk: seen.append((pk, SparkExperiment.objects.get(pk=pk).status))):
+            response = self.client.post(reverse('run_pending_experiments'))
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()['queued'], [str(first.id), str(second.id)])
+        self.assertEqual(seen, [(first.id, 'Queued'), (second.id, 'Queued')])
+        for experiment, status in ((finished, 'Failed'), (foreign, 'Pending')):
+            experiment.refresh_from_db()
+            self.assertEqual(experiment.status, status)
+
+    def test_queue_all_pending_skips_duplicates_of_active_experiments(self):
+        self.make_pending('same')
+        duplicate = self.make_pending('same')
+        SparkExperiment.objects.create(
+            user=self.user, script=self.script, dataset=self.dataset, status='Queued', args='active',
+        )
+        blocked = self.make_pending('active')
+        with patch('experiments.views.run_db_script.delay') as delay:
+            response = self.client.post(reverse('run_pending_experiments'))
+        self.assertEqual(delay.call_count, 1)
+        skipped = {item['experiment_id'] for item in response.json()['skipped']}
+        self.assertEqual(skipped, {str(duplicate.id), str(blocked.id)})
+        duplicate.refresh_from_db()
+        self.assertEqual(duplicate.status, 'Pending')
+
+    def test_queue_all_pending_returns_undispatched_rows_to_pending(self):
+        first, second = self.make_pending('1'), self.make_pending('2')
+        with patch('experiments.views.run_db_script.delay', side_effect=[None, OperationalError('down')]):
+            response = self.client.post(reverse('run_pending_experiments'))
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()['queued'], [str(first.id)])
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((first.status, second.status), ('Queued', 'Pending'))
+
+    def test_queue_all_pending_with_nothing_pending(self):
+        with patch('experiments.views.run_db_script.delay') as delay:
+            response = self.client.post(reverse('run_pending_experiments'))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['queued'], [])
+        delay.assert_not_called()
+
+    def test_cancel_all_queued_leaves_running_finished_and_foreign_rows(self):
+        queued_a, queued_b = self.make('Queued'), self.make('Queued')
+        running, pending, finished = self.make('Running'), self.make('Pending'), self.make('Success')
+        foreign = SparkExperiment.objects.create(
+            user=User.objects.create_user(username='other-cancel-user'),
+            script=self.script, dataset=self.dataset, status='Queued',
+        )
+        response = self.client.post(reverse('cancel_queued_experiments'))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['cancelled'], 2)
+        expected = {
+            queued_a: 'Cancelled', queued_b: 'Cancelled', running: 'Running',
+            pending: 'Pending', finished: 'Success', foreign: 'Queued',
+        }
+        for experiment, status in expected.items():
+            experiment.refresh_from_db()
+            self.assertEqual(experiment.status, status)
+
+    def test_bulk_endpoints_require_authentication(self):
+        for name in ('run_pending_experiments', 'cancel_queued_experiments'):
+            self.assertIn(APIClient().post(reverse(name)).status_code, (401, 403))
+
     def test_reconcile_lists_by_default_and_fails_on_request(self):
         stuck = self.make('Running')
         SparkExperiment.objects.filter(pk=stuck.pk).update(created_at=stuck.created_at.replace(year=2000))

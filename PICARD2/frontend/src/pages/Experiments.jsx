@@ -10,11 +10,13 @@ export default function Experiments() {
   const {
     deleteExperiment,
     cancelExperiment,
+    cancelQueuedExperiments,
     downloadResultUrl,
     experiments,
     loadExperimentDetail,
     refreshExperiments,
     runExperiment,
+    runPendingExperiments,
     scripts,
   } = useWorkspace()
   const [selectedExperimentId, setSelectedExperimentId] = useState(null)
@@ -33,6 +35,8 @@ export default function Experiments() {
   )
 
   const deferredSearchValue = useDeferredValue(searchValue)
+  const pendingCount = experiments.filter((experiment) => experiment.status === 'Pending').length
+  const queuedCount = experiments.filter((experiment) => experiment.status === 'Queued').length
 
   const filteredExperiments = useMemo(() => {
     return experiments.filter((experiment) => {
@@ -131,6 +135,54 @@ export default function Experiments() {
     }
   }
 
+  async function refreshSelectedDetail() {
+    if (!selectedExperimentId) return
+    try {
+      setExperimentDetail(await loadExperimentDetail(selectedExperimentId))
+    } catch {
+      // The list already refreshed; the detail poll will catch up.
+    }
+  }
+
+  async function handleQueueAllPending() {
+    setBusyAction('queue-all')
+    setFeedback({ tone: '', text: '' })
+
+    try {
+      await play('confirm')
+      const result = await runPendingExperiments()
+      const skipped = result.skipped?.length
+        ? ` ${result.skipped.length} skipped: ${[...new Set(result.skipped.map((item) => item.reason))].join(' ')}`
+        : ''
+      setFeedback({ tone: result.skipped?.length ? 'error' : 'success', text: `${result.message}${skipped}` })
+      await refreshSelectedDetail()
+    } catch (error) {
+      setFeedback({ tone: 'error', text: error instanceof Error ? error.message : 'Unable to queue pending experiments.' })
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  async function handleCancelAllQueued() {
+    if (!window.confirm(`Cancel all ${queuedCount} queued experiments? Running experiments are not affected.`)) {
+      return
+    }
+
+    setBusyAction('cancel-all')
+    setFeedback({ tone: '', text: '' })
+
+    try {
+      await play('alert')
+      const result = await cancelQueuedExperiments()
+      setFeedback({ tone: 'success', text: result.message })
+      await refreshSelectedDetail()
+    } catch (error) {
+      setFeedback({ tone: 'error', text: error instanceof Error ? error.message : 'Unable to cancel queued experiments.' })
+    } finally {
+      setBusyAction('')
+    }
+  }
+
   async function handleDelete(experimentId) {
     if (!window.confirm('Delete this experiment and remove any saved result artifact?')) {
       return
@@ -183,6 +235,24 @@ export default function Experiments() {
         <p className="lead-copy">
           Queue pending experiments, re-run completed jobs, and watch live output while Spark writes back logs.
         </p>
+        <div className="detail-actions">
+          <button
+            type="button"
+            className="action-button"
+            onClick={handleQueueAllPending}
+            disabled={!pendingCount || Boolean(busyAction)}
+          >
+            {busyAction === 'queue-all' ? 'Queueing...' : `Queue all pending (${pendingCount})`}
+          </button>
+          <button
+            type="button"
+            className="action-button danger"
+            onClick={handleCancelAllQueued}
+            disabled={!queuedCount || Boolean(busyAction)}
+          >
+            {busyAction === 'cancel-all' ? 'Cancelling...' : `Cancel all queued (${queuedCount})`}
+          </button>
+        </div>
       </section>
 
       {feedback.text ? (

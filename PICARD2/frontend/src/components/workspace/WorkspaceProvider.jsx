@@ -164,6 +164,25 @@ export function WorkspaceProvider({ children }) {
     return payload
   }
 
+  // Queue every Pending experiment, oldest first. The response lists the
+  // queued ids and any skipped ones with the reason.
+  async function runPendingExperiments() {
+    try {
+      return await apiRequest('/experiments/run-pending/', { method: 'POST', csrfToken })
+    } finally {
+      await refreshExperiments()
+    }
+  }
+
+  // Cancel every Queued experiment. Running ones are left to finish.
+  async function cancelQueuedExperiments() {
+    try {
+      return await apiRequest('/experiments/cancel-queued/', { method: 'POST', csrfToken })
+    } finally {
+      await refreshExperiments()
+    }
+  }
+
   async function cancelExperiment(experimentId) {
     const payload = await apiRequest(`/experiments/${experimentId}/cancel/`, {
       method: 'POST',
@@ -242,6 +261,7 @@ export function WorkspaceProvider({ children }) {
     datasets,
     deleteDataset,
     cancelExperiment,
+    cancelQueuedExperiments,
     deleteExperiment,
     deleteScript,
     downloadResultUrl: (path) => buildApiUrl(path),
@@ -253,6 +273,7 @@ export function WorkspaceProvider({ children }) {
     refreshExperiments,
     refreshScripts,
     runExperiment,
+    runPendingExperiments,
     scripts,
     summary,
     uploadDataset,

@@ -370,6 +370,76 @@ def run_experiment(request, experiment_id):  # <-- New Method
         )
 
 
+# POST: Queue every Pending experiment of the current user, oldest first.
+# Each one gets the same checks as run_experiment; an experiment that fails a
+# check stays Pending and is reported in `skipped` with the reason.
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def run_pending_experiments(request):
+    queued, skipped = [], []
+    with transaction.atomic():
+        # Same lock order as run_experiment: the user, then the experiments.
+        User.objects.select_for_update().get(pk=request.user.pk)
+        pending = list(
+            SparkExperiment.objects.select_for_update().select_related('script')
+            .filter(user=request.user, status='Pending').order_by('created_at')
+        )
+        for experiment in pending:
+            args, argument_error = validate_algorithm_arguments(experiment.script, experiment.args)
+            if argument_error:
+                skipped.append({"experiment_id": experiment.id, "reason": argument_error})
+                continue
+            try:
+                # Rows queued earlier in this loop count as active, so two
+                # identical pending experiments are not both queued.
+                duplicate = _find_active_duplicate(
+                    user_id=request.user.pk,
+                    script_id=experiment.script_id,
+                    dataset_id=experiment.dataset_id,
+                    args=args,
+                )
+            except ValueError:
+                skipped.append({"experiment_id": experiment.id, "reason": "Arguments contain an unmatched quote."})
+                continue
+            if duplicate is not None:
+                skipped.append({
+                    "experiment_id": experiment.id,
+                    "reason": "An experiment with these settings is already queued or running.",
+                })
+                continue
+            experiment.args = args
+            experiment.status = 'Queued'
+            experiment.save(update_fields=['status', 'args'])
+            queued.append(experiment)
+
+    # Publish only after the commit, in creation order, so the worker's
+    # Queued -> Running claim always sees committed rows.
+    dispatched = 0
+    try:
+        for experiment in queued:
+            run_db_script.delay(experiment.id)
+            dispatched += 1
+    except OperationalError:
+        # Never leave a Queued row without a task: return the rest to Pending.
+        SparkExperiment.objects.filter(
+            pk__in=[experiment.pk for experiment in queued[dispatched:]], status='Queued',
+        ).update(status='Pending')
+        return JsonResponse({
+            "error": (
+                f"Experiment execution service is unavailable. {dispatched} of {len(queued)} "
+                "experiments were queued; the rest are still pending."
+            ),
+            "queued": [experiment.id for experiment in queued[:dispatched]],
+            "skipped": skipped,
+        }, status=503)
+
+    return JsonResponse({
+        "message": f"{len(queued)} {'experiment' if len(queued) == 1 else 'experiments'} added to the queue.",
+        "queued": [experiment.id for experiment in queued],
+        "skipped": skipped,
+    })
+
+
 # POST: Cancel a pending, queued or running experiment
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
@@ -390,6 +460,20 @@ def cancel_experiment(request, experiment_id):
         "status": "Cancelled",
         "message": "Experiment cancelled successfully",
     })
+
+# POST: Cancel every Queued experiment of the current user. Running
+# experiments are left to finish; cancel those one at a time.
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def cancel_queued_experiments(request):
+    # One conditional update: a row the worker claims at the same moment is
+    # already Running and is not touched. Cancelled rows are never claimed.
+    cancelled = SparkExperiment.objects.filter(user=request.user, status='Queued').update(status='Cancelled')
+    return JsonResponse({
+        "message": f"{cancelled} queued {'experiment' if cancelled == 1 else 'experiments'} cancelled.",
+        "cancelled": cancelled,
+    })
+
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
