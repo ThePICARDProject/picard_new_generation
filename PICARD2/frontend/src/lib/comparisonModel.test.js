@@ -2,23 +2,22 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { getConfiguredValues, getConfigurationRows, successfulComparisonExperiments } from './comparisonModel.js'
 
-test('sweep preselection is limited to successful experiments from that exact batch', () => {
+test('only successful experiments can be compared', () => {
   const experiments = [
-    { id: 'sweep-success', batch_id: 'requested', status: 'Success' },
-    { id: 'other-sweep', batch_id: 'different', status: 'Success' },
-    { id: 'standalone', batch_id: null, status: 'Success' },
-    { id: 'failed', batch_id: 'requested', status: 'Failed' },
+    { id: 'success', status: 'Success' },
+    { id: 'failed', status: 'Failed' },
+    { id: 'running', status: 'Running' },
   ]
   assert.deepEqual(
-    successfulComparisonExperiments(experiments, 'requested').map((experiment) => experiment.id),
-    ['sweep-success'],
+    successfulComparisonExperiments(experiments).map((experiment) => experiment.id),
+    ['success'],
   )
 })
 
-test('uses recorded structured parameter values for sweep experiments', () => {
+test('uses recorded parameter values when an experiment has them', () => {
   const values = { trees: 0, impurity: 'gini' }
   assert.deepEqual(getConfiguredValues({
-    batch_id: 'sweep-id',
+    args: '0 gini',
     param_values: values,
   }, []), values)
 })
@@ -43,7 +42,6 @@ test('aligns standalone arguments to the associated script manifest in order', (
   test('orders parameters by manifest definition and uses its display labels', () => {
     const experiment = {
       script_id: 'codrift',
-      batch_id: 'sweep',
       param_values: { k: 1, numTrees: 10, numClasses: 2, impurity: 'gini' },
     }
     const scripts = [{

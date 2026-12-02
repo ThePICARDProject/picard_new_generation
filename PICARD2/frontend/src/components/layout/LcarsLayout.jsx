@@ -57,7 +57,6 @@ export default function LcarsLayout({ children }) {
         { label: 'HOME', to: '/' },
         { label: 'SUBMIT', to: '/submit' },
         { label: 'RUNS', to: '/experiments' },
-        { label: 'SWEEPS', to: '/sweeps' },
         { label: 'PROFILE', to: '/profile' },
       ]
     }
@@ -113,7 +112,7 @@ export default function LcarsLayout({ children }) {
 
   return (
     <>
-      <section className={`wrap-standard app-shell${location.pathname.startsWith('/sweeps') || location.pathname.startsWith('/experiment/') ? ' sweep-shell' : ''}`} id="column-3">
+      <section className="wrap-standard app-shell" id="column-3">
         <div className="wrap">
           <div className="left-frame-top">
             <button type="button" onClick={() => triggerAction(() => navigate('/'))} className="panel-1-button">
@@ -139,7 +138,7 @@ export default function LcarsLayout({ children }) {
               </div>
               <nav aria-label="Primary">
                 {navigationItems.map((item) => {
-                  const isActive = item.to === location.pathname || (item.to === '/sweeps' && (location.pathname.startsWith('/sweeps/') || location.pathname.startsWith('/experiment/')))
+                  const isActive = item.to === location.pathname
                   return (
                     <button
                       key={item.label}

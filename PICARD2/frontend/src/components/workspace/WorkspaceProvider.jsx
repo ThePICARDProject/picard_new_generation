@@ -137,13 +137,15 @@ export function WorkspaceProvider({ children }) {
     return payload
   }
 
-  async function createExperiment({ datasetId, scriptId, args }) {
+  // Pass `args` for one experiment, or `parameters` (several values for some
+  // parameters) to create one experiment per combination.
+  async function createExperiment({ datasetId, scriptId, args, parameters }) {
     const payload = await apiRequest('/experiments/create/', {
       method: 'POST',
       body: {
         dataset_id: datasetId,
         script_id: scriptId,
-        args: args || '',
+        ...(parameters ? { parameters } : { args: args || '' }),
       },
       csrfToken,
     })

@@ -30,8 +30,9 @@ CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://redis:6379/0")
 CELERY_TASK_ACKS_LATE = True
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 
-# Upper limit on the runs one parameter sweep may create.
-SWEEP_MAX_EXPERIMENTS = int(os.environ.get('SWEEP_MAX_EXPERIMENTS', '100'))
+# Upper limit on the experiments one request may create when several values
+# are chosen for an algorithm's parameters.
+MAX_EXPERIMENTS_PER_REQUEST = int(os.environ.get('MAX_EXPERIMENTS_PER_REQUEST', '100'))
 
 def _split_csv_env(name, default=''):
     raw_value = os.environ.get(name, default)

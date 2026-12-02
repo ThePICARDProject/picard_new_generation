@@ -809,6 +809,11 @@ body {
   text-transform: none;
 }
 
+.status-badge.cancelled {
+  background: #9d8ab230;
+  color: #dfcfee;
+}
+
 .argument-values {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));

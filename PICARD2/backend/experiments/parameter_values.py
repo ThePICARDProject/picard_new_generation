@@ -1,7 +1,7 @@
-"""Expand a parameter-sweep definition into experiment argument sets.
+"""Expand an experiment's parameter values into one argument set per experiment.
 
-Pure functions with no database access. Preview and creation both call
-plan_sweep() so they always agree.
+Pure functions with no database access. Creating experiments with several
+values for a parameter makes one ordinary experiment per combination.
 
 A definition maps manifest parameter names to one of:
 
@@ -24,7 +24,7 @@ from scripts.algorithms import normalize_parameter, validate_algorithm_arguments
 RANGE_KEYS = {'start', 'stop', 'step'}
 
 
-class SweepDefinitionError(ValueError):
+class ParameterValuesError(ValueError):
     def __init__(self, message, errors=None):
         super().__init__(message)
         self.errors = errors or {}
@@ -98,18 +98,18 @@ def unwrap_definition(definition):
     if isinstance(definition, dict) and set(definition) == {'parameters'} and isinstance(definition['parameters'], dict):
         definition = definition['parameters']
     if not isinstance(definition, dict):
-        raise SweepDefinitionError('parameters must be an object mapping parameter names to values.')
+        raise ParameterValuesError('parameters must be an object mapping parameter names to values.')
     return definition
 
 
-def plan_sweep(manifest, definition, limit):
-    """Validate a definition against a manifest and return the sweep plan.
+def plan_experiments(manifest, definition, limit):
+    """Validate a definition against a manifest and return the plan.
 
     Returns {'axes': [{'name', 'varied', 'values'}], 'count': int}, with axes
-    in manifest order. Raises SweepDefinitionError with per-parameter errors.
+    in manifest order. Raises ParameterValuesError with per-parameter errors.
     """
     if not manifest or not manifest.get('parameters'):
-        raise SweepDefinitionError('Parameter sweeps require an algorithm with a parameter manifest.')
+        raise ParameterValuesError('Choosing parameter values requires an algorithm with a settings file.')
     definition = unwrap_definition(definition)
     parameters = manifest['parameters']
     known = {parameter['name'] for parameter in parameters}
@@ -124,38 +124,25 @@ def plan_sweep(manifest, definition, limit):
         except ValueError as error:
             errors[name] = str(error)
     if errors:
-        raise SweepDefinitionError('Check the highlighted parameters.', errors)
+        raise ParameterValuesError('Check the highlighted parameters.', errors)
 
     count = math.prod(len(axis['values']) for axis in axes)
     if count > limit:
-        raise SweepDefinitionError(f'This sweep creates {count} runs; the limit is {limit}.')
+        raise ParameterValuesError(f'These values create {count} experiments; the limit is {limit}.')
     return {'axes': axes, 'count': count}
 
 
-def iter_runs(manifest, plan):
-    """Yield (sweep_index, param_values, args) in deterministic order.
+def iter_experiments(manifest, plan):
+    """Yield (param_values, args) for each combination, in deterministic order.
 
     itertools.product over manifest order: the last parameter changes
-    fastest. args is the same canonical string a single run would store.
+    fastest. args is the same canonical string a single experiment would store.
     """
     script = SimpleNamespace(algorithm_config=manifest)
     names = [axis['name'] for axis in plan['axes']]
-    for index, combination in enumerate(product(*(axis['values'] for axis in plan['axes']))):
+    for combination in product(*(axis['values'] for axis in plan['axes'])):
         args, error = validate_algorithm_arguments(script, list(combination))
         if error:
-            raise SweepDefinitionError(error)
-        yield index, dict(zip(names, combination)), args
+            raise ParameterValuesError(error)
+        yield dict(zip(names, combination)), args
 
-
-def batch_status(counts, cancel_requested):
-    """Derive a sweep's status from its runs' status counts. Never stored."""
-    if counts.get('Running'):
-        return 'Running'
-    if counts.get('Queued') or counts.get('Pending'):
-        return 'Queued'
-    if cancel_requested and counts.get('Cancelled'):
-        return 'Cancelled'
-    total = sum(counts.values())
-    if total and counts.get('Success') == total:
-        return 'Success'
-    return 'Completed with failures'

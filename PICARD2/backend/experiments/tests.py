@@ -19,7 +19,7 @@ from rest_framework.test import APIClient
 from datasets.models import CSVDataset
 from scripts.models import Script
 
-from .models import SparkExperiment, SweepBatch
+from .models import PUBLIC, SparkExperiment
 from .tasks import run_db_script
 from .test_commands import without_resource_options
 
@@ -65,18 +65,8 @@ class RunExperimentTests(TestCase):
         SparkExperiment.objects.filter(pk=self.experiment.pk).update(status='Queued')
 
     def test_comparison_fields_are_available_on_list_and_detail_for_owned_runs(self):
-        batch = SweepBatch.objects.create(
-            name='Comparison sweep',
-            user=self.user,
-            script=self.script,
-            dataset=self.dataset,
-            total_count=1,
-            parameters={},
-        )
         self.experiment.status = 'Success'
         self.experiment.args = "'custom value'"
-        self.experiment.batch = batch
-        self.experiment.sweep_index = 0
         self.experiment.param_values = {'trees': 0}
         self.experiment.save()
         standalone = SparkExperiment.objects.create(
@@ -90,25 +80,19 @@ class RunExperimentTests(TestCase):
         listing = self.client.get(reverse('list_experiments'))
         self.assertEqual(listing.status_code, 200)
         runs = {run['id']: run for run in listing.json()}
-        sweep_run = runs[str(self.experiment.id)]
-        self.assertEqual(sweep_run['script_id'], str(self.script.id))
-        self.assertEqual(sweep_run['dataset_id'], str(self.dataset.id))
-        self.assertEqual(sweep_run['args'], "'custom value'")
-        self.assertEqual(sweep_run['param_values'], {'trees': 0})
-        self.assertEqual(sweep_run['batch_id'], str(batch.id))
-        self.assertEqual(sweep_run['batch_name'], 'Comparison sweep')
-        self.assertEqual(sweep_run['sweep_index'], 0)
-        self.assertTrue(sweep_run['has_result'])
-        self.assertEqual(sweep_run['result_url'], f'/experiments/{self.experiment.id}/result/')
-        self.assertIsNone(runs[str(standalone.id)]['batch_id'])
-        self.assertEqual(runs[str(standalone.id)]['batch_name'], '')
+        run = runs[str(self.experiment.id)]
+        self.assertEqual(run['script_id'], str(self.script.id))
+        self.assertEqual(run['dataset_id'], str(self.dataset.id))
+        self.assertEqual(run['args'], "'custom value'")
+        self.assertEqual(run['param_values'], {'trees': 0})
+        self.assertTrue(run['has_result'])
+        self.assertEqual(run['result_url'], f'/experiments/{self.experiment.id}/result/')
         self.assertIsNone(runs[str(standalone.id)]['param_values'])
 
         detail = self.client.get(reverse('get_experiment', args=[self.experiment.id]))
         self.assertEqual(detail.status_code, 200)
         self.assertEqual(detail.json()['args'], "'custom value'")
         self.assertEqual(detail.json()['param_values'], {'trees': 0})
-        self.assertEqual(detail.json()['batch_name'], 'Comparison sweep')
 
         other_client = APIClient()
         other_client.force_authenticate(User.objects.create_user(username='another-user'))
@@ -310,6 +294,106 @@ class RunExperimentTests(TestCase):
         self.experiment.refresh_from_db()
         self.assertEqual(self.experiment.status, 'Failed')
         self.assertFalse(self.experiment.result.name)
+
+
+MLRF = json.loads((EXAMPLES / 'supervisedmlrf.json').read_text())
+
+
+@override_settings(MAX_EXPERIMENTS_PER_REQUEST=100)
+class CreateExperimentsFromParameterValuesTests(TestCase):
+    """Several values for a parameter make one ordinary experiment per combination."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='creator')
+        self.script = Script.objects.create(
+            user=self.user, name='SupervisedMLRF', file_type=Script.JAR, file='files/scripts/mlrf.jar',
+            main_class='edu.wvu.rascl.driver.SupervisedMLRF', algorithm_config=MLRF,
+        )
+        self.dataset = CSVDataset.objects.create(user=self.user, name='d.csv', file='files/datasets/d.csv')
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def create(self, **overrides):
+        body = {
+            'script_id': str(self.script.id),
+            'dataset_id': str(self.dataset.id),
+            'parameters': {'numTrees': [10, 20, 30], 'impurity': ['gini', 'entropy']},
+            **overrides,
+        }
+        with patch('experiments.views.run_db_script.delay') as delay:
+            response = self.client.post(reverse('create_experiment'), body, format='json')
+        delay.assert_not_called()
+        return response
+
+    def test_one_pending_experiment_per_combination_in_manifest_order(self):
+        response = self.create()
+        self.assertEqual(response.status_code, 201, response.content)
+        ids = response.json()['experiment_ids']
+        self.assertEqual(len(ids), 6)
+        self.assertEqual(response.json()['experiment_id'], ids[0])
+        experiments = {str(experiment.id): experiment for experiment in SparkExperiment.objects.all()}
+        self.assertEqual(set(experiments), set(ids))
+        created = [experiments[experiment_id] for experiment_id in ids]
+        self.assertTrue(all(experiment.status == 'Pending' and experiment.user == self.user for experiment in created))
+        # numTrees precedes impurity in the manifest, so impurity changes fastest.
+        self.assertEqual(
+            [(experiment.param_values['numTrees'], experiment.param_values['impurity']) for experiment in created],
+            [('10', 'gini'), ('10', 'entropy'), ('20', 'gini'), ('20', 'entropy'), ('30', 'gini'), ('30', 'entropy')],
+        )
+        self.assertEqual(created[0].args, '2 10 gini 5 32 70')
+
+    def test_ranges_grid_search_format_and_fixed_values(self):
+        response = self.create(parameters={'numTrees': {'start': 10, 'stop': 30, 'step': 10}})
+        self.assertEqual(len(response.json()['experiment_ids']), 3)
+        response = self.create(parameters={'parameters': {'maxDepth': [4, 6]}})
+        self.assertEqual(len(response.json()['experiment_ids']), 2)
+        response = self.create(parameters={'maxDepth': 7})
+        self.assertEqual(response.status_code, 201)
+        experiment = SparkExperiment.objects.get(id=response.json()['experiment_id'])
+        self.assertEqual(experiment.args, '2 10 gini 7 32 70')
+
+    def test_invalid_values_are_rejected_without_creating_anything(self):
+        for parameters in ({'numTrees': [0, 10]}, {'unknown': [1]}, {'impurity': ['gini', 'variance']}, ['not', 'an', 'object']):
+            with self.subTest(parameters=parameters):
+                response = self.create(parameters=parameters)
+                self.assertEqual(response.status_code, 400)
+        self.assertIn('numTrees', self.create(parameters={'numTrees': [0]}).json()['errors'])
+        self.assertFalse(SparkExperiment.objects.exists())
+
+    def test_limit_on_experiments_per_request(self):
+        with override_settings(MAX_EXPERIMENTS_PER_REQUEST=5):
+            response = self.create()
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('limit is 5', response.json()['error'])
+        self.assertFalse(SparkExperiment.objects.exists())
+
+    def test_algorithm_without_settings_file_cannot_take_parameter_values(self):
+        self.script.algorithm_config = None
+        self.script.save()
+        self.assertEqual(self.create().status_code, 400)
+        self.assertFalse(SparkExperiment.objects.exists())
+
+    def test_assets_must_be_owned_or_public(self):
+        other = User.objects.create_user(username='someone-else')
+        other_client = APIClient()
+        other_client.force_authenticate(other)
+        body = {'script_id': str(self.script.id), 'dataset_id': str(self.dataset.id), 'parameters': {'numTrees': [10, 20]}}
+        self.assertEqual(other_client.post(reverse('create_experiment'), body, format='json').status_code, 404)
+        Script.objects.filter(pk=self.script.pk).update(access_level=PUBLIC)
+        CSVDataset.objects.filter(pk=self.dataset.pk).update(access_level=PUBLIC)
+        response = other_client.post(reverse('create_experiment'), body, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(all(experiment.user == other for experiment in SparkExperiment.objects.all()))
+
+    def test_malformed_ids_are_not_found(self):
+        self.assertEqual(self.create(script_id='not-a-uuid').status_code, 404)
+        response = self.create(dataset_id='not-a-uuid')
+        self.assertEqual(response.status_code, 404)
+        self.assertIn('Dataset', response.json()['error'])
+
+    def test_unauthenticated_requests_are_refused(self):
+        response = APIClient().post(reverse('create_experiment'), {}, format='json')
+        self.assertIn(response.status_code, (401, 403))
 
 
 class SparkCommandTests(SimpleTestCase):
